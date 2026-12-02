@@ -333,6 +333,9 @@ namespace TiaMcpServer.ModelContextProtocol
 
         /// <summary>Only from CompileSoftware: blocks inconsistent after the compile; they need Software (rebuild all) in TIA Portal.</summary>
         public IEnumerable<string>? StillInconsistent { get; set; }
+
+        /// <summary>What the compile did to the safety program (compiled true/false/"maybe", F-signature before and after); null for a PLC without one.</summary>
+        public TiaMcpServer.Siemens.FailsafeCompileNotice? Failsafe { get; set; }
     }
 
     public class CompileMessage

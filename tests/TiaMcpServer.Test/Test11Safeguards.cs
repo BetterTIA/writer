@@ -306,6 +306,42 @@ namespace TiaMcpServer.Test
         }
 
         [TestMethod]
+        public void Test_1155_FailsafeCompileNotice_ReportsTheFSignatureLoudly()
+        {
+            // Honza 2. 12.: a compile may change the F-signature, but never silently.
+            Assert.IsNull(FailsafeCompileNotice.From(false, null, null, false, null), "no safety program: no notice");
+
+            var changed = FailsafeCompileNotice.From(true, 0x1A2B3C4D, 0xCAFE0001, true, null)!;
+            Assert.AreEqual(true, changed.Compiled);
+            Assert.AreEqual("F-PROGRAM COMPILED - F-signature changed: 0x1A2B3C4D -> 0xCAFE0001.", changed.Message);
+            Assert.AreEqual("0x1A2B3C4D", changed.SignatureBefore);
+            StringAssert.StartsWith(McpServer.FailsafePrefix(changed), "F-PROGRAM COMPILED");
+            // The contract the Editor reads: compiled is a JSON true/false or the string "maybe".
+            var json = JsonSerializer.Serialize(new ResponseCompileSoftware { Failsafe = changed }, global::ModelContextProtocol.McpJsonUtilities.DefaultOptions);
+            StringAssert.Contains(json, "\"failsafe\":{\"compiled\":true,\"signatureBefore\":\"0x1A2B3C4D\",\"signatureAfter\":\"0xCAFE0001\",\"usedBy\":[]");
+
+            var same = FailsafeCompileNotice.From(true, 0xAB, 0xAB, true, null)!;
+            Assert.AreEqual(false, same.Compiled);
+            Assert.AreEqual("F-signature unchanged (0x000000AB).", same.Message);
+
+            // Signature not readable: cautious, never silent.
+            var maybe = FailsafeCompileNotice.From(true, 0xAB, null, true, new List<string> { "Line/DB_Station (used by fail-safe F_Main)" })!;
+            Assert.AreEqual("maybe", maybe.Compiled);
+            StringAssert.StartsWith(maybe.Message, "F-PROGRAM MAY HAVE BEEN COMPILED");
+            StringAssert.Contains(maybe.Message, "(after the compile)");
+            StringAssert.Contains(maybe.Message, "Line/DB_Station (used by fail-safe F_Main)");
+            Assert.AreEqual(1, maybe.UsedBy.Count);
+
+            Assert.AreEqual("maybe", FailsafeCompileNotice.From(true, null, null, true, null)!.Compiled, "fail-safe users unreadable");
+            Assert.AreEqual("maybe", FailsafeCompileNotice.From(true, null, null, null, new List<string>())!.Compiled, "login state unreadable");
+            Assert.AreEqual(false, FailsafeCompileNotice.From(true, null, null, true, new List<string>())!.Compiled, "logged on, no fail-safe user");
+
+            var notLoggedOn = FailsafeCompileNotice.From(true, null, null, false, null)!;
+            Assert.AreEqual(false, notLoggedOn.Compiled);
+            StringAssert.Contains(notLoggedOn.Message, "not logged on");
+        }
+
+        [TestMethod]
         public void Test_1151_BlockExportOutcome_NothingExportedIsAnError()
         {
             // R1: in online mode every block failed and the tool reported success with 0 blocks.

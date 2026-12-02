@@ -26,7 +26,7 @@ listed at the end.
 | `ReplaceTagComments`        | setter, batch          | `find=replace` pairs in one pass over a table or all tables; `dryRun`     |
 | `RenameWatchTableGroup`     | setter `Name`          | sibling group of the new name is rejected                                 |
 | `GetTechnologicalObjects`   | read                   | name, DB number and attributes of every technology object                 |
-| `CompileBlock`              | `ICompilable`          | one block or one block group; refuses fail-safe blocks; names what is still inconsistent afterwards |
+| `CompileBlock`              | `ICompilable`          | one block or one block group; refuses fail-safe blocks; names what is still inconsistent afterwards; F-signature before/after (`failsafe`) |
 
 `RenameTagTable`, `UpdateTag`, `RenameWatchTable` and every tool that takes a tag table, tag or watch
 table path now also find tables whose name contains `/` (upstream split the path at the last `/`).

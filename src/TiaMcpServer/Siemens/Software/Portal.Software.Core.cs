@@ -139,6 +139,86 @@ namespace TiaMcpServer.Siemens
         }
 
         /// <summary>
+        /// The collective F-signature of the safety program (ProgramSignatures, CollectiveOfflineSignature)
+        /// and the safety login, read before a compile for <see cref="FailsafeAfterCompile"/>. Never throws:
+        /// a value that cannot be read is null; Safety is false only for a PLC without SafetyAdministration.
+        /// </summary>
+        public (bool Safety, bool? LoggedOn, ulong? Signature) ReadFailsafeSignature(string softwarePath)
+        {
+            return Operation.Run<(bool Safety, bool? LoggedOn, ulong? Signature)>(_logger, nameof(ReadFailsafeSignature), PortalErrorCode.InvalidState, () =>
+            {
+                SafetyAdministration? admin;
+
+                try
+                {
+                    admin = (GetSoftwareContainer(softwarePath)?.Parent as DeviceItem)?.GetService<SafetyAdministration>();
+                }
+                catch (Exception ex)
+                {
+                    _logger?.LogDebug(ex, "Safety administration could not be read for {SoftwarePath}", softwarePath);
+                    return (true, null, null); // not knowing must not read as "no safety program"
+                }
+
+                if (admin == null)
+                {
+                    return (false, false, null);
+                }
+
+                bool? loggedOn = null;
+                ulong? signature = null;
+
+                try
+                {
+                    loggedOn = admin.IsLoggedOnToSafetyOfflineProgram;
+                }
+                catch (Exception ex)
+                {
+                    _logger?.LogDebug(ex, "Safety login state could not be read for {SoftwarePath}", softwarePath);
+                }
+
+                try
+                {
+                    signature = admin.ProgramSignatures?.Signatures.Find(SafetySignatureType.CollectiveOfflineSignature)?.Value;
+                }
+                catch (Exception ex)
+                {
+                    _logger?.LogDebug(ex, "Collective F-signature could not be read for {SoftwarePath}", softwarePath);
+                }
+
+                return (true, loggedOn, signature);
+            }, ("softwarePath", softwarePath));
+        }
+
+        /// <summary>
+        /// What the compile did to the safety program: the F-signature from <paramref name="before"/>
+        /// against the one now. Only when a signature cannot be read and the session is or may be
+        /// logged on to the safety program, <paramref name="usedBy"/> (null = could not be read) names
+        /// what of the compile fail-safe blocks use. Never throws.
+        /// </summary>
+        public FailsafeCompileNotice? FailsafeAfterCompile(string softwarePath, (bool Safety, bool? LoggedOn, ulong? Signature) before, Func<List<string>?> usedBy)
+        {
+            var after = ReadFailsafeSignature(softwarePath);
+            var safety = before.Safety || after.Safety;
+            bool? loggedOn = before.LoggedOn == true || after.LoggedOn == true ? true
+                : before.LoggedOn == null || after.LoggedOn == null ? null : false;
+            List<string>? users = null;
+
+            if (safety && (before.Signature == null || after.Signature == null) && loggedOn != false)
+            {
+                try
+                {
+                    users = usedBy();
+                }
+                catch (Exception ex)
+                {
+                    _logger?.LogDebug(ex, "Fail-safe users could not be read for {SoftwarePath}", softwarePath);
+                }
+            }
+
+            return FailsafeCompileNotice.From(safety, before.Signature, after.Signature, loggedOn, users);
+        }
+
+        /// <summary>
         /// The blocks among <paramref name="candidates"/> that fail-safe blocks use (a DB the
         /// safety program reads), as 'path (used by fail-safe F1, F2)', from the cross references.
         /// A block whose references cannot be read is listed as 'unknown' - not knowing must not

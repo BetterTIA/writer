@@ -54,7 +54,8 @@ namespace TiaMcpServer.ModelContextProtocol
         [McpServerTool(Name = "CompileSoftware", Title = "Compile software", Destructive = false, Idempotent = true, OpenWorld = false, UseStructuredContent = true),
          Description("Compile the PLC software and report every compiler message with the object it belongs to, so errors can be fixed without re-reading the whole PLC. Warnings are reported as a successful compile with detail; only errors fail the call. " +
                      "This is the recovery when CompileBlock leaves blocks inconsistent. Openness offers no 'rebuild all': blocks still inconsistent afterwards are listed (StillInconsistent) and then need Compile > Software (rebuild all) in TIA Portal by hand. " +
-                     "When the compile would cover the safety program (fail-safe blocks inconsistent, or inconsistent blocks that fail-safe blocks use) it is refused and nothing is compiled, unless allowFailsafe=true; those blocks are listed (FailsafeInconsistent)")]
+                     "When the compile would cover the safety program (fail-safe blocks inconsistent, or inconsistent blocks that fail-safe blocks use) it is refused and nothing is compiled, unless allowFailsafe=true; those blocks are listed (FailsafeInconsistent). " +
+                     FailsafeNoticeDescription)]
         public static ResponseCompileSoftware CompileSoftware(
             [Description("softwarePath: defines the path in the project structure to the PLC software")] string softwarePath,
             [Description("password: the password of the safety program, needed only when the compile covers it; default: no password")] string password = "",
@@ -69,8 +70,21 @@ namespace TiaMcpServer.ModelContextProtocol
                     throw new McpException(refusal);
                 }
 
-                var result = Portal.CompileSoftware(softwarePath, password)
-                    ?? throw new McpException($"Failed compiling software '{softwarePath}': no project is open.");
+                var safetyBefore = Portal.ReadFailsafeSignature(softwarePath);
+                CompilerResult? compiled;
+
+                try
+                {
+                    compiled = Portal.CompileSoftware(softwarePath, password);
+                }
+                catch (PortalException pex)
+                {
+                    throw new McpException(FailsafePrefix(Portal.FailsafeAfterCompile(softwarePath, safetyBefore, () => failsafeInconsistent)) +
+                                           TiaMcpServer.Siemens.ErrorDetail.Append(pex.Message, pex), pex);
+                }
+
+                var result = compiled ?? throw new McpException($"Failed compiling software '{softwarePath}': no project is open.");
+                var failsafe = Portal.FailsafeAfterCompile(softwarePath, safetyBefore, () => failsafeInconsistent);
                 var stillInconsistent = Portal.InconsistentBlocks(softwarePath);
 
                 var messages = FlattenCompilerMessages(result.Messages, 0).ToList();
@@ -80,7 +94,7 @@ namespace TiaMcpServer.ModelContextProtocol
 
                 var response = new ResponseCompileSoftware
                 {
-                    Message = $"Compiling '{softwarePath}' finished with state '{state}': " +
+                    Message = FailsafePrefix(failsafe) + $"Compiling '{softwarePath}' finished with state '{state}': " +
                               $"{result.ErrorCount} error(s), {result.WarningCount} warning(s)" + notes,
                     State = state,
                     ErrorCount = result.ErrorCount,
@@ -89,6 +103,7 @@ namespace TiaMcpServer.ModelContextProtocol
                     SafetyProgram = safetyProgram,
                     FailsafeInconsistent = failsafeInconsistent,
                     StillInconsistent = stillInconsistent,
+                    Failsafe = failsafe,
                     Meta = new JsonObject
                     {
                         ["timestamp"] = DateTime.Now,
@@ -107,7 +122,7 @@ namespace TiaMcpServer.ModelContextProtocol
                 {
                     // The message text is what a client surfaces, so name the first few offenders
                     // rather than making the caller re-query to find out what broke.
-                    throw new McpException(
+                    throw new McpException(FailsafePrefix(failsafe) +
                         $"Compiling '{softwarePath}' failed with {result.ErrorCount} error(s), {result.WarningCount} warning(s): " +
                         CompileErrorSummary(messages) + notes);
                 }
@@ -123,6 +138,15 @@ namespace TiaMcpServer.ModelContextProtocol
                 throw new McpException($"Unexpected error compiling software '{softwarePath}': {ex.Message}", ex);
             }
         }
+
+        private const string FailsafeNoticeDescription =
+            "On a PLC with a safety program the message starts with what the compile did to it, from the collective F-signature read before and after: " +
+            "'F-PROGRAM COMPILED - F-signature changed: old -> new', 'F-signature unchanged', or 'F-PROGRAM MAY HAVE BEEN COMPILED' when the signature could not be read " +
+            "(field Failsafe: compiled true/false/\"maybe\", signatureBefore, signatureAfter, usedBy)";
+
+        /// <summary>The F-notice the compile message starts with, so a cut message keeps it.</summary>
+        public static string FailsafePrefix(TiaMcpServer.Siemens.FailsafeCompileNotice? notice) =>
+            notice == null ? string.Empty : notice.Message + " ";
 
         /// <summary>
         /// Why CompileSoftware must not run, or null: it would compile the safety program and

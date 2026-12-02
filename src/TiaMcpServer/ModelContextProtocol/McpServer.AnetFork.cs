@@ -513,28 +513,29 @@ namespace TiaMcpServer.ModelContextProtocol
 
         [McpServerTool(Name = "CompileBlock", Title = "Compile block or block group", Destructive = false, Idempotent = true, OpenWorld = false, UseStructuredContent = true),
          Description("Compile one block, or every block of one block group, instead of the whole PLC software - enough to make the callers of a renamed block consistent again. A fail-safe block, or a group that contains one, is refused: compiling the safety program stays with the operator. Warnings are reported as a successful compile; only errors fail the call. The message names the blocks that are still inconsistent afterwards, which then need a compile of the whole software. " +
-                     "A failed compile reports the compiler messages ('block > network: description') and, when fail-safe blocks use a compiled block or the instance DB of a compiled FB (TIA Portal then refuses without the safety program), names them")]
+                     "A failed compile reports the compiler messages ('block > network: description') and, when fail-safe blocks use a compiled block or the instance DB of a compiled FB (TIA Portal then refuses without the safety program), names them. " +
+                     FailsafeNoticeDescription)]
         public static ResponseCompileSoftware CompileBlock(
             [Description("softwarePath: defines the path in the project structure to the PLC software")] string softwarePath,
             [Description("path: root-relative path of a block or of a block group, e.g. Station1/FB_Conveyor or Station1")] string path)
         {
             try
             {
-                var (result, inconsistent, others, usedByFailsafe) = Portal.CompileBlocks(softwarePath, path);
+                var (result, inconsistent, others, usedByFailsafe, failsafe) = Portal.CompileBlocks(softwarePath, path);
                 var messages = FlattenCompilerMessages(result.Messages, 0).ToList();
                 var state = result.State.ToString();
 
                 if (result.State == CompilerResultState.Error)
                 {
-                    // The safety note first: callers cut long errors, and it is what explains a bare "Block could not be compiled."
-                    throw new McpException(
+                    // The safety notes first: callers cut long errors, and they are what explains a bare "Block could not be compiled."
+                    throw new McpException(FailsafePrefix(failsafe) +
                         $"Compiling '{path}' failed with {result.ErrorCount} error(s), {result.WarningCount} warning(s)." +
                         FailsafeCompileNote(usedByFailsafe) + " Compiler: " + CompileErrorSummary(messages));
                 }
 
                 return new ResponseCompileSoftware
                 {
-                    Message = $"Compiling '{path}' finished with state '{state}': {result.ErrorCount} error(s), {result.WarningCount} warning(s)" +
+                    Message = FailsafePrefix(failsafe) + $"Compiling '{path}' finished with state '{state}': {result.ErrorCount} error(s), {result.WarningCount} warning(s)" +
                               (inconsistent.Count == 0
                                   ? string.Empty
                                   : $". WARNING: still inconsistent after the compile: {string.Join(", ", inconsistent)} - " +
@@ -547,6 +548,7 @@ namespace TiaMcpServer.ModelContextProtocol
                     ErrorCount = result.ErrorCount,
                     WarningCount = result.WarningCount,
                     Messages = messages,
+                    Failsafe = failsafe,
                     Meta = Ok(new JsonObject
                     {
                         ["state"] = state,

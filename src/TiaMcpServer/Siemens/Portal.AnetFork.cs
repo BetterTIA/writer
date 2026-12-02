@@ -17,6 +17,76 @@ using System.Xml.Linq;
 
 namespace TiaMcpServer.Siemens
 {
+    /// <summary>
+    /// What a compile did to the safety program, from its collective F-signature read before and
+    /// after (SafetyAdministration.ProgramSignatures, Openness V21). The Writer does not refuse such
+    /// a compile; it reports it, at the start of the message and as the 'failsafe' field.
+    /// </summary>
+    public sealed class FailsafeCompileNotice
+    {
+        /// <summary>true: the F-signature changed; false: it did not, or TIA Portal cannot have compiled the safety program; "maybe": not known.</summary>
+        public object Compiled { get; set; } = false;
+
+        /// <summary>Collective F-signature before the compile, e.g. "0x1A2B3C4D"; null when it could not be read.</summary>
+        public string? SignatureBefore { get; set; }
+
+        public string? SignatureAfter { get; set; }
+
+        /// <summary>Only when a signature could not be read: the compiled blocks the safety program uses, as 'path (used by fail-safe F1)'.</summary>
+        public List<string> UsedBy { get; set; } = new List<string>();
+
+        /// <summary>The sentence the compile message starts with.</summary>
+        public string Message { get; set; } = string.Empty;
+
+        /// <summary>
+        /// Null for a PLC without a safety program. <paramref name="usedBy"/> null: the fail-safe
+        /// users could not be read. Not knowing never reads as "not compiled".
+        /// </summary>
+        public static FailsafeCompileNotice? From(bool safety, ulong? before, ulong? after, bool? loggedOn, List<string>? usedBy)
+        {
+            if (!safety)
+            {
+                return null;
+            }
+
+            var notice = new FailsafeCompileNotice { SignatureBefore = Hex(before), SignatureAfter = Hex(after), UsedBy = usedBy ?? new List<string>() };
+
+            if (before.HasValue && after.HasValue)
+            {
+                notice.Compiled = before != after;
+                notice.Message = before != after
+                    ? $"F-PROGRAM COMPILED - F-signature changed: {notice.SignatureBefore} -> {notice.SignatureAfter}."
+                    : $"F-signature unchanged ({notice.SignatureBefore}).";
+                return notice;
+            }
+
+            var unread = $"the collective F-signature could not be read ({(before.HasValue ? "after" : after.HasValue ? "before" : "before and after")} the compile)";
+
+            if (loggedOn == false)
+            {
+                notice.Message = $"F-program not compiled: {unread}, but the session is not logged on to the safety program, which TIA Portal requires to compile it.";
+                return notice;
+            }
+
+            if (loggedOn == true && usedBy != null && usedBy.Count == 0)
+            {
+                notice.Message = $"F-program not compiled: {unread}; logged on to the safety program, but no compiled block is used by fail-safe blocks.";
+                return notice;
+            }
+
+            notice.Compiled = "maybe";
+            notice.Message = $"F-PROGRAM MAY HAVE BEEN COMPILED - {unread}; " +
+                             (loggedOn == null ? "the safety login could not be read" : "the session is logged on to the safety program") +
+                             (usedBy == null ? " and the fail-safe users of the compiled blocks could not be read"
+                                 : usedBy.Count > 0 ? $" and fail-safe blocks use {string.Join(", ", usedBy.Take(15))}{(usedBy.Count > 15 ? ", ..." : string.Empty)}"
+                                 : string.Empty) +
+                             ". Check the collective F-signature in TIA Portal (Safety Administration).";
+            return notice;
+
+            static string? Hex(ulong? value) => value.HasValue ? $"0x{value.Value:X8}" : null;
+        }
+    }
+
     /// <summary>One block or PLC data type an export -> edit -> import operation touches.</summary>
     public sealed class XmlEditObject
     {
@@ -990,9 +1060,11 @@ namespace TiaMcpServer.Siemens
         /// After a failed compile also the compiled blocks, and the instance DBs of compiled FBs,
         /// that fail-safe blocks use: TIA Portal then refuses with only "Block could not be
         /// compiled." or "permission to modify the safety program is missing" (seen live with a
-        /// DB the F-program reads), so the caller learns which F-block is behind it.
+        /// DB the F-program reads), so the caller learns which F-block is behind it. And what the
+        /// compile did to the safety program (F-signature before and after; null without one) -
+        /// also at the start of the message when the compile throws.
         /// </returns>
-        public (CompilerResult Result, List<string> Inconsistent, List<string> OtherInconsistent, List<string> UsedByFailsafe) CompileBlocks(string softwarePath, string path)
+        public (CompilerResult Result, List<string> Inconsistent, List<string> OtherInconsistent, List<string> UsedByFailsafe, FailsafeCompileNotice? Failsafe) CompileBlocks(string softwarePath, string path)
         {
             return Operation.Run(_logger, nameof(CompileBlocks), PortalErrorCode.InvalidState,
                 () =>
@@ -1030,6 +1102,7 @@ namespace TiaMcpServer.Siemens
                         ?? throw new PortalException(PortalErrorCode.NotSupported, $"'{path}' cannot be compiled on its own.");
 
                     CompilerResult result;
+                    var safetyBefore = ReadFailsafeSignature(softwarePath);
 
                     try
                     {
@@ -1037,26 +1110,29 @@ namespace TiaMcpServer.Siemens
                     }
                     catch (Exception ex)
                     {
-                        var readers = UsedByFailsafe(softwarePath, covered);
+                        var readers = UsedByFailsafe(softwarePath, covered) ?? new List<string>();
+                        var notice = FailsafeAfterCompile(softwarePath, safetyBefore, () => UsedByFailsafe(softwarePath, covered));
 
                         throw new PortalException(PortalErrorCode.InvalidState,
-                            $"Compiling '{path}' threw: {ex.Message}" + (readers.Count == 0 ? string.Empty : $" Used by the safety program: {string.Join(", ", readers)}."),
+                            (notice == null ? string.Empty : notice.Message + " ") + $"Compiling '{path}' threw: {ex.Message}" + (readers.Count == 0 ? string.Empty : $" Used by the safety program: {string.Join(", ", readers)}."),
                             null, ex);
                     }
 
                     var own = covered.Where(b => !b.IsConsistent).Select(GetBlockPath).ToList();
-                    var usedByFailsafe = result.State == CompilerResultState.Error ? UsedByFailsafe(softwarePath, covered) : new List<string>();
+                    var usedByFailsafe = result.State == CompilerResultState.Error ? UsedByFailsafe(softwarePath, covered) ?? new List<string>() : new List<string>();
+                    var failsafeNotice = FailsafeAfterCompile(softwarePath, safetyBefore, () => UsedByFailsafe(softwarePath, covered));
 
-                    return (result, own, Inconsistent(softwarePath).Where(p => !own.Contains(p)).ToList(), usedByFailsafe);
+                    return (result, own, Inconsistent(softwarePath).Where(p => !own.Contains(p)).ToList(), usedByFailsafe, failsafeNotice);
                 },
                 ("softwarePath", softwarePath), ("path", path));
         }
 
         /// <summary>
         /// The compiled blocks, and the instance DBs of the compiled FBs, that fail-safe blocks use.
-        /// Never throws: it only explains a failed compile, whose error must not be replaced by its own.
+        /// Never throws: it only explains a compile, whose error must not be replaced by its own; null
+        /// when the cross references could not be read.
         /// </summary>
-        private List<string> UsedByFailsafe(string softwarePath, List<PlcBlock> covered)
+        private List<string>? UsedByFailsafe(string softwarePath, List<PlcBlock> covered)
         {
             try
             {
@@ -1076,7 +1152,7 @@ namespace TiaMcpServer.Siemens
             catch (Exception ex)
             {
                 _logger?.LogDebug(ex, "Fail-safe users of the compiled blocks could not be read for {SoftwarePath}", softwarePath);
-                return new List<string>();
+                return null;
             }
         }
 
