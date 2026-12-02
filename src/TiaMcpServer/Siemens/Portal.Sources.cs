@@ -270,7 +270,8 @@ namespace TiaMcpServer.Siemens
         /// <summary>
         /// Writes one PLC software to a folder tree that mirrors the project: program blocks and
         /// PLC data types as SIMATIC Source Documents where TIA Portal supports them, tag tables
-        /// and watch tables as XML, each below its localised system folder. The result is a
+        /// and watch tables as XML - block documents below 'Blocks', the rest below its localised
+        /// system folder. The result is a
         /// directory a version control system can diff.
         ///
         /// Composes the existing bulk exporters rather than calling Openness directly, so it

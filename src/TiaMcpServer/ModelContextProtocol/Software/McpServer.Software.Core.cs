@@ -215,12 +215,12 @@ namespace TiaMcpServer.ModelContextProtocol
 
                 all.Add(line);
 
-                // A parent error is only the summary of the errors below it.
+                // A parent error is only the summary of the errors below it - of those with a text, which get a line.
                 var errorBelow = false;
 
                 for (var j = i + 1; j < messages.Count && (messages[j].Depth ?? 0) > depth && !errorBelow; j++)
                 {
-                    errorBelow = IsError(messages[j]);
+                    errorBelow = IsError(messages[j]) && !string.IsNullOrWhiteSpace(messages[j].Description);
                 }
 
                 if (IsError(message) && !errorBelow)

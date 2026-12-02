@@ -1037,17 +1037,7 @@ namespace TiaMcpServer.Siemens
                     }
                     catch (Exception ex)
                     {
-                        var readers = new List<string>();
-
-                        try
-                        {
-                            readers = UsedByFailsafe(softwarePath, covered);
-                        }
-                        catch (Exception rex)
-                        {
-                            // The compile error is the answer; the safety hint must not replace it.
-                            _logger?.LogDebug(rex, "Fail-safe users of '{Path}' could not be read", path);
-                        }
+                        var readers = UsedByFailsafe(softwarePath, covered);
 
                         throw new PortalException(PortalErrorCode.InvalidState,
                             $"Compiling '{path}' threw: {ex.Message}" + (readers.Count == 0 ? string.Empty : $" Used by the safety program: {string.Join(", ", readers)}."),
@@ -1062,21 +1052,32 @@ namespace TiaMcpServer.Siemens
                 ("softwarePath", softwarePath), ("path", path));
         }
 
-        /// <summary>The compiled blocks, and the instance DBs of the compiled FBs, that fail-safe blocks use.</summary>
+        /// <summary>
+        /// The compiled blocks, and the instance DBs of the compiled FBs, that fail-safe blocks use.
+        /// Never throws: it only explains a failed compile, whose error must not be replaced by its own.
+        /// </summary>
         private List<string> UsedByFailsafe(string softwarePath, List<PlcBlock> covered)
         {
-            var blocks = GetBlocks(softwarePath);
-            var failsafeNames = new HashSet<string>(blocks.Where(IsFailsafe).Select(b => b.Name), StringComparer.OrdinalIgnoreCase);
-
-            if (failsafeNames.Count == 0)
+            try
             {
+                var blocks = GetBlocks(softwarePath);
+                var failsafeNames = new HashSet<string>(blocks.Where(IsFailsafe).Select(b => b.Name), StringComparer.OrdinalIgnoreCase);
+
+                if (failsafeNames.Count == 0)
+                {
+                    return new List<string>();
+                }
+
+                var names = new HashSet<string>(covered.Select(b => b.Name), StringComparer.OrdinalIgnoreCase);
+                var instanceDbs = blocks.OfType<InstanceDB>().Where(d => names.Contains(d.InstanceOfName) && !names.Contains(d.Name)).ToList();
+
+                return UsedByFailsafe(covered.Concat(instanceDbs), failsafeNames);
+            }
+            catch (Exception ex)
+            {
+                _logger?.LogDebug(ex, "Fail-safe users of the compiled blocks could not be read for {SoftwarePath}", softwarePath);
                 return new List<string>();
             }
-
-            var names = new HashSet<string>(covered.Select(b => b.Name), StringComparer.OrdinalIgnoreCase);
-            var instanceDbs = blocks.OfType<InstanceDB>().Where(d => names.Contains(d.InstanceOfName) && !names.Contains(d.Name));
-
-            return UsedByFailsafe(covered.Concat(instanceDbs), failsafeNames);
         }
 
         #endregion

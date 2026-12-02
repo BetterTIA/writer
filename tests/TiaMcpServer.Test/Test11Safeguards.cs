@@ -280,6 +280,15 @@ namespace TiaMcpServer.Test
             Assert.AreEqual("FB_Station: permission to modify the safety program is missing", McpServer.CompileErrorSummary(unmarked));
             Assert.AreEqual("TIA Portal returned no message text", McpServer.CompileErrorSummary(new List<CompileMessage>()));
 
+            // An error below without text gets no line, so its parent keeps one.
+            var blank = new List<CompileMessage>
+            {
+                new CompileMessage { Path = "FB_Station", State = "Error", Description = "Block could not be compiled.", Depth = 0 },
+                new CompileMessage { Path = "Network 5", State = "Error", Description = "", Depth = 1 },
+                new CompileMessage { Path = "FC_Other", State = "Error", Description = "Invalid operand", Depth = 0 }
+            };
+            Assert.AreEqual("FB_Station: Block could not be compiled. | FC_Other: Invalid operand", McpServer.CompileErrorSummary(blank));
+
             var many = Enumerable.Range(1, 7).Select(i => new CompileMessage { Path = "N" + i, State = "Error", Description = "e", Depth = 0 }).ToList();
             StringAssert.EndsWith(McpServer.CompileErrorSummary(many), "N5: e | ... (2 more)");
         }
