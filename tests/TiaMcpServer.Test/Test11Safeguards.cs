@@ -245,7 +245,7 @@ namespace TiaMcpServer.Test
         [TestMethod]
         public void Test_1152_CompileSafetyRefusal_WithoutAllowFailsafeNothingIsCompiled()
         {
-            // ANet never compiles the F-program on its own: only after Honza named the blocks (allowFailsafe=true).
+            // ANet never compiles the F-program on its own: only after the operator named the blocks (allowFailsafe=true).
             var affected = new List<string> { "Safety/F_Main", "Data/DB_Safe (used by fail-safe F_Main)" };
             var refusal = McpServer.CompileSafetyRefusal("PLC_1", affected, false);
 
@@ -253,9 +253,47 @@ namespace TiaMcpServer.Test
             StringAssert.Contains(refusal, "nothing was compiled");
             StringAssert.Contains(refusal, "confirm these blocks by name");
             StringAssert.Contains(refusal, "allowFailsafe=true");
-            StringAssert.Contains(refusal, "compile in TIA Portal himself");
+            StringAssert.Contains(refusal, "compile in TIA Portal themselves");
             Assert.IsNull(McpServer.CompileSafetyRefusal("PLC_1", affected, true), "confirmed: compile");
             Assert.IsNull(McpServer.CompileSafetyRefusal("PLC_1", new List<string>(), false), "safety program untouched: compile");
+        }
+
+        [TestMethod]
+        public void Test_1153_CompileErrorSummary_KeepsTheNetworkBelowAGenericBlockError()
+        {
+            // P5: TIA Portal hangs the network and the cause below "Block could not be compiled."; only the parent came through.
+            var messages = new List<CompileMessage>
+            {
+                new CompileMessage { Path = "PLC_1", State = "Error", Description = "1 error", Depth = 0 },
+                new CompileMessage { Path = "FB_Station", State = "Error", Description = "Block could not be compiled.", Depth = 1 },
+                new CompileMessage { Path = "Network 5", State = "Error", Description = "Invalid operand", Depth = 2 },
+                new CompileMessage { Path = "Network 6", State = "Warning", Description = "Unused output", Depth = 2 },
+                new CompileMessage { Path = "FC_Other", State = "Error", Description = "Block could not be compiled.", Depth = 1 }
+            };
+
+            var summary = McpServer.CompileErrorSummary(messages);
+
+            Assert.AreEqual("PLC_1 > FB_Station > Network 5: Invalid operand | PLC_1 > FC_Other: Block could not be compiled.", summary);
+
+            // No message marked Error: every text, never an empty reason.
+            var unmarked = new List<CompileMessage> { new CompileMessage { Path = "FB_Station", State = "Information", Description = "permission to modify the safety program is missing", Depth = 0 } };
+            Assert.AreEqual("FB_Station: permission to modify the safety program is missing", McpServer.CompileErrorSummary(unmarked));
+            Assert.AreEqual("TIA Portal returned no message text", McpServer.CompileErrorSummary(new List<CompileMessage>()));
+
+            var many = Enumerable.Range(1, 7).Select(i => new CompileMessage { Path = "N" + i, State = "Error", Description = "e", Depth = 0 }).ToList();
+            StringAssert.EndsWith(McpServer.CompileErrorSummary(many), "N5: e | ... (2 more)");
+        }
+
+        [TestMethod]
+        public void Test_1154_FailsafeCompileNote_NamesTheFailsafeBlocks()
+        {
+            Assert.AreEqual(string.Empty, McpServer.FailsafeCompileNote(new List<string>()));
+
+            var note = McpServer.FailsafeCompileNote(new List<string> { "Line/DB_Station (used by fail-safe F_Main)" });
+
+            StringAssert.Contains(note, "SAFETY: the safety program uses Line/DB_Station (used by fail-safe F_Main)");
+            StringAssert.Contains(note, "allowFailsafe=true");
+            StringAssert.Contains(note, "confirmed these blocks by name");
         }
 
         [TestMethod]

@@ -336,10 +336,11 @@ namespace TiaMcpServer.ModelContextProtocol
             [Description("softwarePath: defines the path in the project structure to the PLC software")] string softwarePath,
             [Description("exportPath: defines the path where to export the documents")] string exportPath,
             [Description("regexName: defines the name or regular expression to find the block. Use empty string (default) to find all")] string regexName = "",
-            [Description("preservePath: preserves the path/structure of the PLC software")] bool preservePath = false)
+            [Description("preservePath: true writes the user groups as folders below exportPath, without the 'Program blocks' system folder (as ExportAsDocuments). " +
+                         "The layout of the Reader's export_to_folder, which the BetterTIA Editor reads, is '<exportRoot>\\<project>\\<yyyyMMdd-HHmmss>\\<PLC>\\Blocks': pass that as exportPath with true. No manifest.jsonl is written")] bool preservePath = false)
         {
             var startTime = DateTime.Now;
-            
+
             try
             {
                 if (Engineering.TiaMajorVersion < 20)

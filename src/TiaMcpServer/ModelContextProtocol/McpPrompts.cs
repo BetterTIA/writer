@@ -171,7 +171,7 @@ Common parameter values:
 - softwarePath: normally something like 'PLC_1' for hardware PLC, 'PC-System_1/Software PLC_1' for PC based PLC; in a slash command write a value with spaces in double quotes, e.g. ""PC-System_1/Software PLC_1""
 - exportPath: '${{workspacefolder}}/export/Plc' is a good default
 - regexName: Use empty string """" for all blocks, or patterns like ""FB_.*""
-- preservePath: Use false for flat export, true to maintain folder structure
+- preservePath: Use false for flat export, true to keep the user groups as folders below exportPath (without the 'Program blocks' system folder); for the layout of the Reader's export_to_folder, which the BetterTIA Editor reads, export to '<exportRoot>\<project>\<yyyyMMdd-HHmmss>\<PLC>\Blocks' with true
 
 Use the ExportBlocksAsDocuments tool with these parameters:
 - softwarePath: {softwarePath}
@@ -1680,7 +1680,7 @@ Use the GetTypeSource tool with these parameters:
         [McpServerPrompt(Name = "ExportPlcAsDocuments"), Description("Export a whole PLC software as one folder tree of documents")]
         public static string ExportPlcAsDocuments(string softwarePath, string exportPath)
         {
-            return $@"Write a whole PLC software to one folder tree that mirrors the project, ready to commit: program blocks and PLC data types as readable SIMATIC Source Documents where TIA Portal supports them, tag tables and watch tables as XML, each below its localised system folder. Replaces running the four bulk exports separately. Objects that cannot be exported are reported instead of failing the snapshot.
+            return $@"Write a whole PLC software to one folder tree that mirrors the project, ready to commit: program blocks and PLC data types as readable SIMATIC Source Documents where TIA Portal supports them, tag tables and watch tables as XML. Program blocks as documents go below '<exportPath>\Blocks\<groups>' (as the Reader's export_to_folder writes them below '<PLC>\Blocks'), the rest below its localised system folder. Replaces running the four bulk exports separately. Objects that cannot be exported are reported instead of failing the snapshot.
 
 Common parameter values:
 - softwarePath: defines the path in the project structure to the PLC software

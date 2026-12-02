@@ -2,6 +2,25 @@
 
 ## [Unreleased]
 
+### Round 8: compiler messages, document export layout
+
+- `CompileBlock` / `CompileSoftware`: a failed compile reports the compiler messages as
+  `parent > child: description` - the deepest error of each branch of the `CompilerResultMessage`
+  tree, so the network and cause below a generic "Block could not be compiled." are not dropped;
+  with no message marked Error, every message text. Error and warning counts in the text.
+- `CompileBlock`: after a failed compile (or a compile that throws) it names the compiled blocks,
+  and the instance DBs of compiled FBs, that fail-safe blocks use (cross references, as the
+  `CompileSoftware` safety gate). TIA Portal compiles those only together with the safety program
+  and otherwise answers only "Block could not be compiled." or "permission to modify the safety
+  program is missing". Nothing more is compiled and nothing is bypassed.
+- `ExportBlocksAsDocuments` with `preservePath: true` writes the user groups below `exportPath`
+  without the `Program blocks` system folder, as `ExportAsDocuments` already did. Exporting to
+  `<exportRoot>\<project>\<yyyyMMdd-HHmmss>\<PLC>\Blocks` gives the layout of the Reader's
+  `export_to_folder`, which the BetterTIA Editor reads (no `manifest.jsonl`; the Editor walks the
+  folder). `ExportPlcAsDocuments` puts the block documents below `<exportPath>\Blocks`. The XML
+  block exports keep `Program blocks/<groups>`.
+- No personal name in user-facing messages: "the operator".
+
 ### Round 12: alarm control columns
 
 - `SetHmiItemAttribute` (and the dotted paths of `CreateHmiScreenItems` / `SetHmiItemDynamization`)

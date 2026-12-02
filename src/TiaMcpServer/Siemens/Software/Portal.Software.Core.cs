@@ -4,6 +4,7 @@ using Siemens.Engineering.HW;
 using Siemens.Engineering.HW.Features;
 using Siemens.Engineering.Multiuser;
 using Siemens.Engineering.SW;
+using Siemens.Engineering.SW.Blocks;
 using Siemens.Engineering.SW.ExternalSources;
 using Siemens.Engineering.SW.Tags;
 using Siemens.Engineering.SW.Types;
@@ -129,37 +130,51 @@ namespace TiaMcpServer.Siemens
                         // cover the safety program too - seen live: CompileBlock failed, only a rebuild helped.
                         var failsafeNames = new HashSet<string>(failsafe.Select(b => b.Name), StringComparer.OrdinalIgnoreCase);
 
-                        foreach (var block in blocks.Where(b => !b.IsConsistent && !IsFailsafe(b)))
-                        {
-                            try
-                            {
-                                var all = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-                                foreach (var source in block.GetService<global::Siemens.Engineering.CrossReference.CrossReferenceService>()?
-                                             .GetCrossReferences(global::Siemens.Engineering.CrossReference.CrossReferenceFilter.AllObjects).Sources.ToList()
-                                         ?? new List<global::Siemens.Engineering.CrossReference.SourceObject>())
-                                {
-                                    CollectReferences(source, all, new HashSet<string>());
-                                }
-
-                                var users = all.Where(failsafeNames.Contains).ToList();
-
-                                if (users.Count > 0)
-                                {
-                                    affected.Add($"{GetBlockPath(block)} (used by fail-safe {string.Join(", ", users)})");
-                                }
-                            }
-                            catch (Exception ex)
-                            {
-                                // Not knowing must not read as "the safety program is not affected".
-                                affected.Add($"{GetBlockPath(block)} (use by fail-safe blocks unknown: {ex.Message})");
-                            }
-                        }
+                        affected.AddRange(UsedByFailsafe(blocks.Where(b => !b.IsConsistent && !IsFailsafe(b)), failsafeNames));
                     }
 
                     return (safetyProgram, loggedOn, affected);
                 },
                 ("softwarePath", softwarePath));
+        }
+
+        /// <summary>
+        /// The blocks among <paramref name="candidates"/> that fail-safe blocks use (a DB the
+        /// safety program reads), as 'path (used by fail-safe F1, F2)', from the cross references.
+        /// A block whose references cannot be read is listed as 'unknown' - not knowing must not
+        /// read as "the safety program is not affected".
+        /// </summary>
+        private List<string> UsedByFailsafe(IEnumerable<PlcBlock> candidates, HashSet<string> failsafeNames)
+        {
+            var result = new List<string>();
+
+            foreach (var block in candidates)
+            {
+                try
+                {
+                    var all = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+                    foreach (var source in block.GetService<global::Siemens.Engineering.CrossReference.CrossReferenceService>()?
+                                 .GetCrossReferences(global::Siemens.Engineering.CrossReference.CrossReferenceFilter.AllObjects).Sources.ToList()
+                             ?? new List<global::Siemens.Engineering.CrossReference.SourceObject>())
+                    {
+                        CollectReferences(source, all, new HashSet<string>());
+                    }
+
+                    var users = all.Where(failsafeNames.Contains).ToList();
+
+                    if (users.Count > 0)
+                    {
+                        result.Add($"{GetBlockPath(block)} (used by fail-safe {string.Join(", ", users)})");
+                    }
+                }
+                catch (Exception ex)
+                {
+                    result.Add($"{GetBlockPath(block)} (use by fail-safe blocks unknown: {ex.Message})");
+                }
+            }
+
+            return result;
         }
 
         /// <summary>Paths of the blocks that are inconsistent right now, fail-safe ones marked.</summary>

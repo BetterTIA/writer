@@ -678,15 +678,20 @@ namespace TiaMcpServer.Siemens
 
         /// <summary>
         /// The directory ExportBlocksAsDocuments writes a block's .s7dcl/.s7res to. The one source
-        /// for the export and for the content hash; the group path includes the system root
-        /// group ('Program blocks'), unlike the block path.
+        /// for the export and for the content hash. With preservePath the user groups only, without
+        /// the system folder ('Program blocks') - like ExportAsDocuments and the block paths, and
+        /// like the Reader's export_to_folder below '&lt;PLC&gt;\Blocks', which the Editor reads.
         /// </summary>
         public string GetBlockDocumentsDirectory(string exportPath, PlcBlock block, bool preservePath) =>
-            DocumentsDirectory(exportPath, preservePath && block.Parent is PlcBlockGroup parentGroup ? GetPlcBlockGroupPath(parentGroup) : null);
+            DocumentsDirectory(exportPath, preservePath && block.Parent is PlcBlockGroup parentGroup ? GetPlcBlockGroupPath(parentGroup, includeSystemRoot: false) : null);
 
-        /// <summary>The file the ExportXmlBlock/ExportXmlBlocks exports write for a block; the one source for the export and for the content hash.</summary>
+        /// <summary>
+        /// The file the ExportXmlBlock/ExportXmlBlocks exports write for a block; the one source for
+        /// the export and for the content hash. Unlike the documents, below the system folder
+        /// ('Program blocks/&lt;groups&gt;'), the upstream layout its tests read back.
+        /// </summary>
         public string GetBlockXmlFile(string exportPath, PlcBlock block, bool preservePath) =>
-            Path.Combine(GetBlockDocumentsDirectory(exportPath, block, preservePath), $"{block.Name}.xml");
+            Path.Combine(DocumentsDirectory(exportPath, preservePath && block.Parent is PlcBlockGroup parentGroup ? GetPlcBlockGroupPath(parentGroup) : null), $"{block.Name}.xml");
 
         /// <summary>The failure line of a block skipped as inconsistent: a caller may compile it and export again, so it is no error.</summary>
         public const string InconsistentNotExported = "inconsistent, not exported (compile it first)";

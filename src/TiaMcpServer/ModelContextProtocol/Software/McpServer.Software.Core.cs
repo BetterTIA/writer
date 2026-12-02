@@ -107,14 +107,9 @@ namespace TiaMcpServer.ModelContextProtocol
                 {
                     // The message text is what a client surfaces, so name the first few offenders
                     // rather than making the caller re-query to find out what broke.
-                    var offenders = messages
-                        .Where(m => string.Equals(m.State, nameof(CompilerResultState.Error), StringComparison.OrdinalIgnoreCase))
-                        .Take(5)
-                        .Select(m => $"{m.Path}: {m.Description}");
-
                     throw new McpException(
-                        $"Compiling '{softwarePath}' failed with {result.ErrorCount} error(s). " +
-                        string.Join(" | ", offenders) + notes);
+                        $"Compiling '{softwarePath}' failed with {result.ErrorCount} error(s), {result.WarningCount} warning(s): " +
+                        CompileErrorSummary(messages) + notes);
                 }
 
                 return response;
@@ -142,8 +137,8 @@ namespace TiaMcpServer.ModelContextProtocol
             }
 
             return $"Compiling '{softwarePath}' would compile the safety program ({failsafeAffected.Count} block(s): {string.Join(", ", failsafeAffected)}), " +
-                   "which changes its F-signature; nothing was compiled. Honza (the operator) must confirm these blocks by name before a repeat " +
-                   "with allowFailsafe=true, or compile in TIA Portal himself.";
+                   "which changes its F-signature; nothing was compiled. The operator must confirm these blocks by name before a repeat " +
+                   "with allowFailsafe=true, or compile in TIA Portal themselves.";
         }
 
         /// <summary>
@@ -182,6 +177,76 @@ namespace TiaMcpServer.ModelContextProtocol
 
             static string List(IList<string> paths) => string.Join(", ", paths.Take(15)) + (paths.Count > 15 ? ", ..." : string.Empty);
         }
+
+        /// <summary>
+        /// The text of a failed compile, 'parent > child: description' per line: the deepest
+        /// error of each branch, so the network and the cause TIA Portal hangs below a generic
+        /// "Block could not be compiled." are not lost behind it. When no message is marked
+        /// Error, every message with a description - a failed compile never comes back without text.
+        /// </summary>
+        /// <param name="messages">The flattened tree from FlattenCompilerMessages, in its order.</param>
+        public static string CompileErrorSummary(IList<CompileMessage> messages, int max = 5)
+        {
+            static bool IsError(CompileMessage m) => string.Equals(m.State, nameof(CompilerResultState.Error), StringComparison.OrdinalIgnoreCase);
+
+            var trail = new List<string>();
+            var errors = new List<string>();
+            var all = new List<string>();
+
+            for (var i = 0; i < messages.Count; i++)
+            {
+                var message = messages[i];
+                var depth = Math.Max(0, message.Depth ?? 0);
+
+                if (trail.Count > depth)
+                {
+                    trail.RemoveRange(depth, trail.Count - depth);
+                }
+
+                trail.Add(message.Path ?? string.Empty);
+
+                if (string.IsNullOrWhiteSpace(message.Description))
+                {
+                    continue;
+                }
+
+                var where = string.Join(" > ", trail.Where((p, k) => p.Length > 0 && (k == 0 || p != trail[k - 1])));
+                var line = (where.Length == 0 ? string.Empty : where + ": ") + message.Description;
+
+                all.Add(line);
+
+                // A parent error is only the summary of the errors below it.
+                var errorBelow = false;
+
+                for (var j = i + 1; j < messages.Count && (messages[j].Depth ?? 0) > depth && !errorBelow; j++)
+                {
+                    errorBelow = IsError(messages[j]);
+                }
+
+                if (IsError(message) && !errorBelow)
+                {
+                    errors.Add(line);
+                }
+            }
+
+            var lines = errors.Count > 0 ? errors : all;
+
+            return lines.Count == 0
+                ? "TIA Portal returned no message text"
+                : string.Join(" | ", lines.Take(max)) + (lines.Count > max ? $" | ... ({lines.Count - max} more)" : string.Empty);
+        }
+
+        /// <summary>
+        /// The safety part of a failed CompileBlock: the compiled blocks (or instance DBs of
+        /// compiled FBs) that fail-safe blocks use. TIA Portal compiles them only together with
+        /// the safety program, which the Writer leaves to the operator.
+        /// </summary>
+        public static string FailsafeCompileNote(IList<string> usedByFailsafe) =>
+            usedByFailsafe.Count == 0
+                ? string.Empty
+                : $" SAFETY: the safety program uses {string.Join(", ", usedByFailsafe)} - TIA Portal compiles that only together with the safety program " +
+                  "(safety password or login in TIA Portal). Compile in TIA Portal (Software, rebuild all), or CompileSoftware with allowFailsafe=true " +
+                  "after the operator confirmed these blocks by name.";
 
         /// <summary>
         /// Walks the recursive CompilerResultMessage tree depth-first. Openness nests messages

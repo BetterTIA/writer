@@ -987,8 +987,12 @@ namespace TiaMcpServer.Siemens
         /// every other inconsistent block of the PLC. The compiler can report success and leave a
         /// block inconsistent - seen live on a caller of renamed technology objects - and the
         /// instance DB and callers of a compiled block are not covered by its compile at all.
+        /// After a failed compile also the compiled blocks, and the instance DBs of compiled FBs,
+        /// that fail-safe blocks use: TIA Portal then refuses with only "Block could not be
+        /// compiled." or "permission to modify the safety program is missing" (seen live with a
+        /// DB the F-program reads), so the caller learns which F-block is behind it.
         /// </returns>
-        public (CompilerResult Result, List<string> Inconsistent, List<string> OtherInconsistent) CompileBlocks(string softwarePath, string path)
+        public (CompilerResult Result, List<string> Inconsistent, List<string> OtherInconsistent, List<string> UsedByFailsafe) CompileBlocks(string softwarePath, string path)
         {
             return Operation.Run(_logger, nameof(CompileBlocks), PortalErrorCode.InvalidState,
                 () =>
@@ -1025,12 +1029,54 @@ namespace TiaMcpServer.Siemens
                     var compiler = target.GetService<ICompilable>()
                         ?? throw new PortalException(PortalErrorCode.NotSupported, $"'{path}' cannot be compiled on its own.");
 
-                    var result = compiler.Compile();
-                    var own = covered.Where(b => !b.IsConsistent).Select(GetBlockPath).ToList();
+                    CompilerResult result;
 
-                    return (result, own, Inconsistent(softwarePath).Where(p => !own.Contains(p)).ToList());
+                    try
+                    {
+                        result = compiler.Compile();
+                    }
+                    catch (Exception ex)
+                    {
+                        var readers = new List<string>();
+
+                        try
+                        {
+                            readers = UsedByFailsafe(softwarePath, covered);
+                        }
+                        catch (Exception rex)
+                        {
+                            // The compile error is the answer; the safety hint must not replace it.
+                            _logger?.LogDebug(rex, "Fail-safe users of '{Path}' could not be read", path);
+                        }
+
+                        throw new PortalException(PortalErrorCode.InvalidState,
+                            $"Compiling '{path}' threw: {ex.Message}" + (readers.Count == 0 ? string.Empty : $" Used by the safety program: {string.Join(", ", readers)}."),
+                            null, ex);
+                    }
+
+                    var own = covered.Where(b => !b.IsConsistent).Select(GetBlockPath).ToList();
+                    var usedByFailsafe = result.State == CompilerResultState.Error ? UsedByFailsafe(softwarePath, covered) : new List<string>();
+
+                    return (result, own, Inconsistent(softwarePath).Where(p => !own.Contains(p)).ToList(), usedByFailsafe);
                 },
                 ("softwarePath", softwarePath), ("path", path));
+        }
+
+        /// <summary>The compiled blocks, and the instance DBs of the compiled FBs, that fail-safe blocks use.</summary>
+        private List<string> UsedByFailsafe(string softwarePath, List<PlcBlock> covered)
+        {
+            var blocks = GetBlocks(softwarePath);
+            var failsafeNames = new HashSet<string>(blocks.Where(IsFailsafe).Select(b => b.Name), StringComparer.OrdinalIgnoreCase);
+
+            if (failsafeNames.Count == 0)
+            {
+                return new List<string>();
+            }
+
+            var names = new HashSet<string>(covered.Select(b => b.Name), StringComparer.OrdinalIgnoreCase);
+            var instanceDbs = blocks.OfType<InstanceDB>().Where(d => names.Contains(d.InstanceOfName) && !names.Contains(d.Name));
+
+            return UsedByFailsafe(covered.Concat(instanceDbs), failsafeNames);
         }
 
         #endregion

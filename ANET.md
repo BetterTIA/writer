@@ -453,3 +453,6 @@ there. A Release build would overwrite, or fail on, the files of the running ser
 - `Siemens/Portal.cs`: `InTransactionNow`, so a batch can stop at the first TIA Portal error inside a transaction (round 7).
 - `Siemens/Portal.Documents.cs`, `Siemens/Portal.Sources.cs`, `ModelContextProtocol/McpServer.Documents.cs`:
   `ExportBlocksAsDocuments` hands back the blocks it did not export; nothing exported is an error (round 7).
+- `Siemens/Portal.Documents.cs`, `Siemens/Portal.Sources.cs`: with `preservePath` the documents of `ExportBlocksAsDocuments` go
+  below the user groups without `Program blocks` (the Reader layout below `<PLC>\Blocks`), `ExportPlcAsDocuments` puts them
+  below `Blocks`; `McpServer.Software.Core.cs`: a failed compile reports the deepest compiler message per branch (round 8).

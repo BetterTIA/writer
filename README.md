@@ -174,11 +174,14 @@ that were actually written, and a batch import discovers a document set by base 
 than assuming one extension. Tag tables and watch tables have no document API in Openness V21
 and remain XML-only.
 
-With `preservePath` the export mirrors the project tree below the system folder - `Program
-blocks` for blocks, `PLC data types` for types - using the folder name as TIA Portal reports it
-in the current interface language. `ImportTypeFromDocuments` and `ImportTypesFromDocuments`
-accept that folder name back as a leading segment of `groupPath`, so an export can be fed
-straight back in.
+With `preservePath` the export mirrors the project tree. Block documents go below the user
+groups only, without the `Program blocks` system folder - export to
+`<exportRoot>\<project>\<yyyyMMdd-HHmmss>\<PLC>\Blocks` for the layout of the Reader's
+`export_to_folder`, which the BetterTIA Editor reads; `ExportPlcAsDocuments` puts them below
+`<exportPath>\Blocks`. Types go below the system folder `PLC data types`, using the folder name
+as TIA Portal reports it in the current interface language. `ImportTypeFromDocuments` and
+`ImportTypesFromDocuments` accept that folder name back as a leading segment of `groupPath`, so
+an export can be fed straight back in.
 
 A PLC data type name is unique across the whole PLC, not just within its group. Importing a
 name that already exists into a *different* group therefore fails with "an object with the name

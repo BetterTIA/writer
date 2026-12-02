@@ -292,7 +292,8 @@ namespace TiaMcpServer.Siemens
                     if (Engineering.TiaMajorVersion >= 20)
                     {
                         var failures = new List<string>();
-                        var blocks = ExportBlocksAsDocuments(softwarePath, exportPath, string.Empty, preservePath: true, failures);
+                        // '<exportPath>\Blocks\<groups>': the documents carry no system folder; 'Blocks' as in the Reader's export_to_folder.
+                        var blocks = ExportBlocksAsDocuments(softwarePath, Path.Combine(exportPath, "Blocks"), string.Empty, preservePath: true, failures);
 
                         Record(result, "blocks", "document", blocks?.Count() ?? 0);
                         result.Skipped.AddRange(failures.Select(f => $"block {f}"));
