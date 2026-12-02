@@ -519,9 +519,12 @@ namespace TiaMcpServer.ModelContextProtocol
             [Description("softwarePath: defines the path in the project structure to the PLC software")] string softwarePath,
             [Description("path: root-relative path of a block or of a block group, e.g. Station1/FB_Conveyor or Station1")] string path)
         {
+            TiaMcpServer.Siemens.FailsafeCompileNotice? failsafe = null;
+
             try
             {
-                var (result, inconsistent, others, usedByFailsafe, failsafe) = Portal.CompileBlocks(softwarePath, path);
+                var (result, inconsistent, others, usedByFailsafe, notice) = Portal.CompileBlocks(softwarePath, path);
+                failsafe = notice;
                 var messages = FlattenCompilerMessages(result.Messages, 0).ToList();
                 var state = result.State.ToString();
 
@@ -561,11 +564,12 @@ namespace TiaMcpServer.ModelContextProtocol
             }
             catch (PortalException pex)
             {
-                throw new McpException(TiaMcpServer.Siemens.ErrorDetail.Append(pex.Message, pex), pex);
+                // failsafe is set only once CompileBlocks returned; its own errors carry the notice already.
+                throw new McpException(FailsafePrefix(failsafe) + TiaMcpServer.Siemens.ErrorDetail.Append(pex.Message, pex), pex);
             }
             catch (Exception ex) when (ex is not McpException)
             {
-                throw new McpException(TiaMcpServer.Siemens.ErrorDetail.Append($"Unexpected error compiling '{path}': {ex.Message}", ex), ex);
+                throw new McpException(FailsafePrefix(failsafe) + TiaMcpServer.Siemens.ErrorDetail.Append($"Unexpected error compiling '{path}': {ex.Message}", ex), ex);
             }
         }
 

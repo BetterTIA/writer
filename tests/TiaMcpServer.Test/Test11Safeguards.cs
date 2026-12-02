@@ -334,11 +334,18 @@ namespace TiaMcpServer.Test
 
             Assert.AreEqual("maybe", FailsafeCompileNotice.From(true, null, null, true, null)!.Compiled, "fail-safe users unreadable");
             Assert.AreEqual("maybe", FailsafeCompileNotice.From(true, null, null, null, new List<string>())!.Compiled, "login state unreadable");
-            Assert.AreEqual(false, FailsafeCompileNotice.From(true, null, null, true, new List<string>())!.Compiled, "logged on, no fail-safe user");
+            // No fail-safe user found is no proof (cross references, a whole-software compile).
+            var noUser = FailsafeCompileNotice.From(true, null, null, true, new List<string>())!;
+            Assert.AreEqual("maybe", noUser.Compiled, "logged on (or no password), no fail-safe user found");
+            var noUserJson = JsonSerializer.Serialize(new ResponseCompileSoftware { Failsafe = noUser }, global::ModelContextProtocol.McpJsonUtilities.DefaultOptions);
+            StringAssert.Contains(noUserJson, "\"compiled\":\"maybe\"");
+            Assert.IsFalse(noUserJson.Contains("signatureBefore"), "an unread signature is left out of the JSON, not null");
 
+            // Only the password gate allows "not compiled", and the wording stays hedged.
             var notLoggedOn = FailsafeCompileNotice.From(true, null, null, false, null)!;
             Assert.AreEqual(false, notLoggedOn.Compiled);
-            StringAssert.Contains(notLoggedOn.Message, "not logged on");
+            StringAssert.StartsWith(notLoggedOn.Message, "F-program presumably not compiled");
+            StringAssert.Contains(notLoggedOn.Message, "password-protected");
         }
 
         [TestMethod]

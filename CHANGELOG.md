@@ -7,11 +7,12 @@
 - `CompileBlock` / `CompileSoftware` on a PLC with a safety program read the collective
   F-signature (`SafetyAdministration.ProgramSignatures`, `CollectiveOfflineSignature`) before and
   after the compile. The message starts with `F-PROGRAM COMPILED - F-signature changed: 0x... -> 0x...`
-  or `F-signature unchanged (0x...)`; when a signature cannot be read and the session is (or may be)
-  logged on to the safety program, `F-PROGRAM MAY HAVE BEEN COMPILED` with the compiled blocks
-  fail-safe blocks use. Also when the compile fails or throws. Field `failsafe`: `compiled`
-  (`true`, `false` or `"maybe"`), `signatureBefore`, `signatureAfter`, `usedBy`, `message`; absent
-  without a safety program. Nothing is refused or compiled additionally; the `CompileSoftware`
+  or `F-signature unchanged (0x...)`; when a signature cannot be read, `F-PROGRAM MAY HAVE BEEN
+  COMPILED` with the compiled blocks fail-safe blocks use - unless the safety program is
+  password-protected and the session is not logged on (`F-program presumably not compiled`).
+  Also when the compile fails or throws, or reading its result throws. Field `failsafe`: `compiled`
+  (`true`, `false` or `"maybe"`), `signatureBefore`, `signatureAfter` (left out when not read),
+  `usedBy`, `message`; absent without a safety program. Nothing is refused or compiled additionally; the `CompileSoftware`
   gate (`allowFailsafe`) and the fail-safe block refusal of `CompileBlock` are unchanged.
 
 ### Round 8: compiler messages, document export layout

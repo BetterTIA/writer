@@ -24,7 +24,7 @@ namespace TiaMcpServer.Siemens
     /// </summary>
     public sealed class FailsafeCompileNotice
     {
-        /// <summary>true: the F-signature changed; false: it did not, or TIA Portal cannot have compiled the safety program; "maybe": not known.</summary>
+        /// <summary>true: the F-signature changed; false: it did not, or (presumably) the safety program is password-protected and not logged on; "maybe": not known.</summary>
         public object Compiled { get; set; } = false;
 
         /// <summary>Collective F-signature before the compile, e.g. "0x1A2B3C4D"; null when it could not be read.</summary>
@@ -62,24 +62,20 @@ namespace TiaMcpServer.Siemens
 
             var unread = $"the collective F-signature could not be read ({(before.HasValue ? "after" : after.HasValue ? "before" : "before and after")} the compile)";
 
+            // Only the password gate is a reason for "not compiled"; no fail-safe users found (cross
+            // references, F-blocks not listed, a whole-software compile) is no proof, so it stays "maybe".
             if (loggedOn == false)
             {
-                notice.Message = $"F-program not compiled: {unread}, but the session is not logged on to the safety program, which TIA Portal requires to compile it.";
-                return notice;
-            }
-
-            if (loggedOn == true && usedBy != null && usedBy.Count == 0)
-            {
-                notice.Message = $"F-program not compiled: {unread}; logged on to the safety program, but no compiled block is used by fail-safe blocks.";
+                notice.Message = $"F-program presumably not compiled: {unread}, but the safety program is password-protected and the session is not logged on to it, which TIA Portal requires to compile it.";
                 return notice;
             }
 
             notice.Compiled = "maybe";
             notice.Message = $"F-PROGRAM MAY HAVE BEEN COMPILED - {unread}; " +
-                             (loggedOn == null ? "the safety login could not be read" : "the session is logged on to the safety program") +
+                             (loggedOn == null ? "the safety login could not be read" : "the session is logged on to the safety program, or it has no password") +
                              (usedBy == null ? " and the fail-safe users of the compiled blocks could not be read"
                                  : usedBy.Count > 0 ? $" and fail-safe blocks use {string.Join(", ", usedBy.Take(15))}{(usedBy.Count > 15 ? ", ..." : string.Empty)}"
-                                 : string.Empty) +
+                                 : " (no compiled block found that fail-safe blocks use)") +
                              ". Check the collective F-signature in TIA Portal (Safety Administration).";
             return notice;
 
@@ -1118,11 +1114,21 @@ namespace TiaMcpServer.Siemens
                             null, ex);
                     }
 
-                    var own = covered.Where(b => !b.IsConsistent).Select(GetBlockPath).ToList();
-                    var usedByFailsafe = result.State == CompilerResultState.Error ? UsedByFailsafe(softwarePath, covered) ?? new List<string>() : new List<string>();
                     var failsafeNotice = FailsafeAfterCompile(softwarePath, safetyBefore, () => UsedByFailsafe(softwarePath, covered));
 
-                    return (result, own, Inconsistent(softwarePath).Where(p => !own.Contains(p)).ToList(), usedByFailsafe, failsafeNotice);
+                    try
+                    {
+                        var own = covered.Where(b => !b.IsConsistent).Select(GetBlockPath).ToList();
+                        var usedByFailsafe = result.State == CompilerResultState.Error ? UsedByFailsafe(softwarePath, covered) ?? new List<string>() : new List<string>();
+
+                        return (result, own, Inconsistent(softwarePath).Where(p => !own.Contains(p)).ToList(), usedByFailsafe, failsafeNotice);
+                    }
+                    catch (Exception ex)
+                    {
+                        // The compile ran: its F-notice must survive a failing read of the result.
+                        throw new PortalException(PortalErrorCode.InvalidState,
+                            (failsafeNotice == null ? string.Empty : failsafeNotice.Message + " ") + $"Compiled '{path}', but reading the result threw: {ex.Message}", null, ex);
+                    }
                 },
                 ("softwarePath", softwarePath), ("path", path));
         }

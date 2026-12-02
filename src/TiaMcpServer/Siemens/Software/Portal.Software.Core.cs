@@ -142,6 +142,7 @@ namespace TiaMcpServer.Siemens
         /// The collective F-signature of the safety program (ProgramSignatures, CollectiveOfflineSignature)
         /// and the safety login, read before a compile for <see cref="FailsafeAfterCompile"/>. Never throws:
         /// a value that cannot be read is null; Safety is false only for a PLC without SafetyAdministration.
+        /// LoggedOn is true also when no safety password is set (nothing then stops a compile of it).
         /// </summary>
         public (bool Safety, bool? LoggedOn, ulong? Signature) ReadFailsafeSignature(string softwarePath)
         {
@@ -169,7 +170,8 @@ namespace TiaMcpServer.Siemens
 
                 try
                 {
-                    loggedOn = admin.IsLoggedOnToSafetyOfflineProgram;
+                    // Without a safety password TIA Portal compiles the safety program without a login.
+                    loggedOn = admin.IsLoggedOnToSafetyOfflineProgram || !admin.IsSafetyOfflineProgramPasswordSet;
                 }
                 catch (Exception ex)
                 {

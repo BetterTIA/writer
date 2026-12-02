@@ -61,6 +61,8 @@ namespace TiaMcpServer.ModelContextProtocol
             [Description("password: the password of the safety program, needed only when the compile covers it; default: no password")] string password = "",
             [Description("allowFailsafe: true allows a compile that covers the safety program, which changes its F-signature - only after the operator confirmed the listed blocks by name")] bool allowFailsafe = false)
         {
+            TiaMcpServer.Siemens.FailsafeCompileNotice? failsafe = null;
+
             try
             {
                 var (safetyProgram, loggedOn, failsafeInconsistent) = Portal.SafetyBeforeCompile(softwarePath);
@@ -84,7 +86,7 @@ namespace TiaMcpServer.ModelContextProtocol
                 }
 
                 var result = compiled ?? throw new McpException($"Failed compiling software '{softwarePath}': no project is open.");
-                var failsafe = Portal.FailsafeAfterCompile(softwarePath, safetyBefore, () => failsafeInconsistent);
+                failsafe = Portal.FailsafeAfterCompile(softwarePath, safetyBefore, () => failsafeInconsistent);
                 var stillInconsistent = Portal.InconsistentBlocks(softwarePath);
 
                 var messages = FlattenCompilerMessages(result.Messages, 0).ToList();
@@ -131,11 +133,12 @@ namespace TiaMcpServer.ModelContextProtocol
             }
             catch (PortalException pex)
             {
-                throw new McpException(TiaMcpServer.Siemens.ErrorDetail.Append(pex.Message, pex), pex);
+                // failsafe is set right after the compile: a later failing read keeps the notice.
+                throw new McpException(FailsafePrefix(failsafe) + TiaMcpServer.Siemens.ErrorDetail.Append(pex.Message, pex), pex);
             }
             catch (Exception ex) when (ex is not McpException)
             {
-                throw new McpException($"Unexpected error compiling software '{softwarePath}': {ex.Message}", ex);
+                throw new McpException(FailsafePrefix(failsafe) + $"Unexpected error compiling software '{softwarePath}': {ex.Message}", ex);
             }
         }
 
